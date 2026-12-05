@@ -436,7 +436,7 @@ var srvMode = false, srvVer = '', srvFirst = false, srvPending = false, srvTimer
 var DB = null;
 (function () {
   var local = JSON.parse(localStorage.getItem('alhoda') || 'null');
-  if (/^https?:/.test(location.protocol)) {
+  if (/^https?:/.test(location.protocol) && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(location.hostname)) {   // السيرفر المحلي بس
     try {
       var x = new XMLHttpRequest(); x.open('GET', '/api/data', false); x.send();   // طلب متزامن مرة واحدة وقت الفتح
       if (x.status === 200 && x.getResponseHeader('X-Alhoda')) {
@@ -608,17 +608,22 @@ $('fItem').onsubmit = function (e) {
   noteGC(data);   // لو الكود موجود نعدّله
   save(); e.target.reset(); renderAll();
 };
+$('iFind').oninput = renderItems;   // البحث بيفلتر ليستة الأكواد
 $('bPrice').onclick = function () {   // زرار اعرف السعر والعدد
   var q = $('iFind').value.trim();
   var it = findItem(q) || DB.items.find(function (i) { return i.name.indexOf(q) > -1; });
   $('priceBox').innerHTML = it ? esc(it.name) + ' (كود ' + it.code + ') — السعر: <b>' + it.price + ' ج</b> — الموجود بالمخزن: <b>' + it.qty + '</b>' : 'مفيش صنف بالاسم ده';
 };
 function renderItems() {
+  var q = ($('iFind').value || '').trim().toLowerCase();
   var h = '<tr><th>الكود</th><th>الاسم</th><th>المجموعة</th><th>الشركة</th><th>شراء</th><th>بيع قطاعي</th><th>بيع جملة</th><th>المخزن</th><th></th></tr>';
-  DB.items.filter(function (i) { return i.cat !== 'chand'; }).forEach(function (i) {
+  var L = DB.items.filter(function (i) { return i.cat !== 'chand' && (!q || i.code.toLowerCase().indexOf(q) > -1 || i.name.toLowerCase().indexOf(q) > -1); });
+  var lim = q ? L.length : (LIM.items || 150), start = Math.max(0, L.length - lim);
+  L.slice(start).forEach(function (i) {
     h += '<tr class="' + (i.qty <= 5 ? 'low' : '') + '"><td>' + i.code + '</td><td>' + esc(i.name) + '</td><td>' + (i.group || '') + '</td><td>' + (i.company || '') + '</td><td>' + i.cost + '</td><td>' + i.price + '</td><td>' + (i.wprice || '') + '</td><td>' + i.qty + '</td>' +
       '<td><button onclick="editItem(\'' + i.code + '\')">تعديل</button> <button onclick="delItem(\'' + i.code + '\')">حذف</button></td></tr>';
   });
+  if (start > 0) h += '<tr><td colspan="9" class="rt"><button type="button" onclick="moreRows(\'items\')">عرض المزيد (' + (L.length - start) + ' من ' + L.length + ' — في الأقدم كمان)</button></td></tr>';
   $('tItems').innerHTML = h;
 }
 // ===== عمليات مخزنية: تالف / استخدام داخلي / زيادة / عجز =====
@@ -942,7 +947,9 @@ function printStatement(kind, nm) {
 function invBtns(id) { return '<button onclick="printInv(' + id + ')">طباعة</button> <button onclick="editInv(' + id + ')">تعديل</button> <button onclick="delInv(' + id + ')">حذف</button>'; }
 function renderSalesLog() {
   var h = '<tr><th>رقم</th><th>التاريخ</th><th>العميل</th><th>النوع</th><th>الإجمالي</th><th>الخصم</th><th>المدفوع</th><th>الباقي</th><th></th></tr>';
-  DB.sales.filter(function (s) { return s.cat !== 'chand'; }).reverse().forEach(function (s) { h += '<tr><td>' + s.id + '</td><td>' + s.date + '</td><td>' + esc(s.party) + (s.site ? '<br><small>' + siteLbl(s) + '</small>' : '') + '</td><td>' + (s.total - s.paid > 0 ? 'آجل' : 'نقدي') + '</td><td>' + s.total + '</td><td>' + n(s.discount) + '</td><td>' + s.paid + '</td><td>' + invRest('c', s) + '</td><td>' + invBtns(s.id) + '</td></tr>'; });
+  var sL = DB.sales.filter(function (s) { return s.cat !== 'chand'; }).reverse(), sLim = LIM.sales || 150;
+  sL.slice(0, sLim).forEach(function (s) { h += '<tr><td>' + s.id + '</td><td>' + s.date + '</td><td>' + esc(s.party) + (s.site ? '<br><small>' + siteLbl(s) + '</small>' : '') + '</td><td>' + (s.total - s.paid > 0 ? 'آجل' : 'نقدي') + '</td><td>' + s.total + '</td><td>' + n(s.discount) + '</td><td>' + s.paid + '</td><td>' + invRest('c', s) + '</td><td>' + invBtns(s.id) + '</td></tr>'; });
+  if (sL.length > sLim) h += '<tr><td colspan="9" class="rt"><button type="button" onclick="moreRows(\'sales\')">عرض المزيد (' + sLim + ' من ' + sL.length + ' فاتورة)</button></td></tr>';
   $('tSales').innerHTML = h;
 }
 
@@ -1021,7 +1028,9 @@ function renderPurch() {
   var h = '<tr><th>رقم</th><th>التاريخ</th><th>المورد</th><th>النوع</th><th>الإجمالي</th><th>المدفوع</th><th>الباقي</th><th></th></tr>';
   var grp = (($('qPurGrp') || {}).value || '').trim();
   var plist = grp ? DB.purchases.filter(function (s) { return s.lines.some(function (l) { return lineGroup(l) === grp; }); }) : DB.purchases;
-  plist.slice().reverse().forEach(function (s) { h += '<tr><td>' + s.id + '</td><td>' + s.date + '</td><td>#' + partyNo('s', s.party) + ' ' + esc(s.party) + '</td><td>' + (s.total - s.paid > 0 ? 'آجل' : 'نقدي') + '</td><td>' + s.total + '</td><td>' + s.paid + '</td><td>' + invRest('s', s) + '</td><td><button onclick="printPurch(' + s.id + ')">طباعة</button> <button onclick="editPurch(' + s.id + ')">تعديل</button> <button onclick="delPurch(' + s.id + ')">حذف</button></td></tr>'; });
+  var pLim = LIM.purch || 150;
+  plist.slice().reverse().slice(0, pLim).forEach(function (s) { h += '<tr><td>' + s.id + '</td><td>' + s.date + '</td><td>#' + partyNo('s', s.party) + ' ' + esc(s.party) + '</td><td>' + (s.total - s.paid > 0 ? 'آجل' : 'نقدي') + '</td><td>' + s.total + '</td><td>' + s.paid + '</td><td>' + invRest('s', s) + '</td><td><button onclick="printPurch(' + s.id + ')">طباعة</button> <button onclick="editPurch(' + s.id + ')">تعديل</button> <button onclick="delPurch(' + s.id + ')">حذف</button></td></tr>'; });
+  if (plist.length > pLim) h += '<tr><td colspan="8" class="rt"><button type="button" onclick="moreRows(\'purch\')">عرض المزيد (' + pLim + ' من ' + plist.length + ' فاتورة)</button></td></tr>';
   $('tPurch').innerHTML = h;
   if (grp) {
     var gq = 0, gv = 0, gi = 0;
@@ -1151,11 +1160,13 @@ function renderParties(kind) {
   var q = ($(kind === 'c' ? 'qCust' : 'qSup').value || '').trim();   // بحث بالاسم أو التليفون
   if (q) list = list.filter(function (x) { return x.indexOf(q) >= 0 || String(partyNo(kind, x)) === q || partyCode(kind, x).indexOf(q) >= 0 || (infoOf(kind, x).company || '').indexOf(q) >= 0 || (infoOf(kind, x).phone || '').indexOf(q) >= 0; });
   var h = '<table><tr><th>رقم</th><th>الاسم</th>' + (kind === 's' ? '<th>الشركة</th>' : '') + '<th>التليفون</th>' + (kind === 'c' ? '<th>حد الائتمان</th>' : '') + '<th>' + (kind === 'c' ? 'الباقي عليه' : 'الباقي له') + '</th><th></th></tr>';
-  list.forEach(function (nm) {
+  var plim = q ? list.length : ((kind === 'c' ? LIM.cust : LIM.sup) || 150), ptotal = list.length, pstart = Math.max(0, ptotal - plim);
+  list.slice(pstart).forEach(function (nm) {
     var b = kind === 'c' ? custBalance(nm) : supBalance(nm), inf = infoOf(kind, nm), over = kind === 'c' && inf.limit && b > inf.limit;
     var pi = partyItems(kind, nm), det = pi.length ? '<details><summary>' + pi.length + ' صنف</summary>' + pi.map(function (x) { return x.name + ' × ' + x.qty + ' @ ' + x.last; }).join('<br>') + '</details>' : '';
     h += '<tr><td>' + partyNo(kind, nm) + (partyCode(kind, nm) ? '<br><small>كود ' + esc(partyCode(kind, nm)) + '</small>' : '') + '</td><td>' + esc(nm) + det + '</td>' + (kind === 's' ? '<td>' + (inf.company || '') + '</td>' : '') + '<td>' + (inf.phone || '') + '</td>' + (kind === 'c' ? '<td>' + (inf.limit || '') + (over ? ' <b class="red">⚠ تعدّى</b>' : '') + '</td>' : '') + '<td class="' + (b > 0 ? 'red' : 'green') + '">' + b + ' ج</td><td><button onclick="showParty(\'' + kind + '\',\'' + nm.replace(/'/g, '') + '\')">كشف الحساب</button> <button onclick="editInfo(\'' + kind + '\',\'' + nm.replace(/'/g, '') + '\')">بيانات</button></td></tr>';
   });
+  if (pstart > 0) h += '<tr><td colspan="7" class="rt"><button type="button" onclick="moreRows(\'' + (kind === 'c' ? 'cust' : 'sup') + '\')">عرض المزيد (' + (ptotal - pstart) + ' من ' + ptotal + ')</button></td></tr>';
   $(kind === 'c' ? 'cList' : 'vList').innerHTML = h + '</table>';
 }
 function showParty(kind, nm) {
@@ -1616,13 +1627,16 @@ $('toGrid').onclick = function () { $('layout').classList.add('hide'); $('grid')
 function renderInventory() {
   var q = $('vFind').value.trim(), vg = $('vGroup').value, vc = $('vCompany').value;
   var h = '<tr><th>الكود</th><th>الصنف</th><th>النوع</th><th>المجموعة</th><th>الشركة</th><th>الموجود</th><th>قيمته (بسعر الشراء)</th></tr>';
-  DB.items.filter(function (i) { return (!q || i.code.indexOf(q) > -1 || i.name.indexOf(q) > -1) && (!vg || i.group === vg) && (!vc || i.company === vc); }).forEach(function (i) {
+  var iL = DB.items.filter(function (i) { return (!q || i.code.indexOf(q) > -1 || i.name.indexOf(q) > -1) && (!vg || i.group === vg) && (!vc || i.company === vc); });
+  var iLim = (q || vg || vc) ? iL.length : (LIM.inv || 150), iStart = Math.max(0, iL.length - iLim);
+  iL.slice(iStart).forEach(function (i) {
     h += '<tr class="' + (i.qty <= (i.cat === 'chand' ? 2 : 5) ? 'low' : '') + '"><td>' + i.code + '</td><td>' + esc(i.name) + '</td><td>' + (i.cat === 'chand' ? 'نجف' : 'كهرباء') + '</td><td>' + (i.group || '') + '</td><td>' + (i.company || '') + '</td><td><input type="number" style="width:80px" value="' + i.qty + '" onchange="setQty(\'' + i.code + '\', this.value)"></td><td>' + n(i.qty * i.cost) + '</td></tr>';
   });
   // سجل تعديلات المخزن اليدوي (جرد فعلي) - مش بيع ولا شراء
   var lg = '<tr><th>التاريخ</th><th>الصنف</th><th>من</th><th>إلى</th><th>الفرق</th><th>السبب</th></tr>';
   (DB.stockLog || []).slice().reverse().forEach(function (x) { lg += '<tr><td>' + x.date + '</td><td>' + x.name + ' (' + x.code + ')</td><td>' + x.from + '</td><td>' + x.to + '</td><td>' + (x.to - x.from) + '</td><td>' + (x.note || '') + '</td></tr>'; });
   $('tStockLog').innerHTML = lg;
+  if (iStart > 0) h += '<tr><td colspan="7" class="rt"><button type="button" onclick="moreRows(\'inv\')">عرض المزيد (' + (iL.length - iStart) + ' من ' + iL.length + ' — في الأقدم كمان)</button></td></tr>';
   $('tInv').innerHTML = h + '<tr><td colspan="6"><b>إجمالي قيمة المخزن</b></td><td><b>' + n(sum(DB.items, function (i) { return i.qty * i.cost; })) + '</b></td></tr>';
 }
 $('vFind').oninput = renderInventory;
@@ -1657,8 +1671,25 @@ function renderHome() {
 }
 
 // ===== رسم كل حاجة =====
+function vis(id) { var e = $(id); return !!e && !e.classList.contains('hide'); }   // الصفحة اللي على الشاشة بس
+var LIM = { items: 150, inv: 150, purch: 150, sales: 150, cust: 150, sup: 150, jn: 300 };   // عدد الصفوف المعروضة
+function moreRows(k) { LIM[k] = (LIM[k] || 150) + 150; renderAll(); }
 function renderAll() {
-  renderJournal(); renderHome(); renderInventory(); renderChand(); renderItems(); renderSalesLog(); renderPurch(); renderRet(); renderExp(); renderParties('c'); renderParties('s'); calcWeek(); fillSelects(); renderCash(); renderAdjust(); renderCatalog();
+  renderHome();
+  if (vis('journal')) renderJournal();
+  if (vis('inventory')) renderInventory();
+  if (vis('chand')) renderChand();
+  if (vis('items')) renderItems();
+  if (vis('saleslog')) renderSalesLog();
+  if (vis('purchases')) renderPurch();
+  if (vis('returns')) renderRet();
+  if (vis('profit')) renderExp();
+  if (vis('customers')) renderParties('c');
+  if (vis('suppliers')) renderParties('s');
+  calcWeek(); fillSelects();
+  if (vis('cash')) renderCash();
+  if (vis('adjust')) renderAdjust();
+  if (vis('catalog')) renderCatalog();
   $('dlCust').innerHTML = customerNames().map(function (x) { return '<option value="' + x + '">'; }).join('');
   $('dlSup').innerHTML = supplierNames().map(function (x) { return '<option value="' + x + '">'; }).join('');
   $('dlAll').innerHTML = customerNames().concat(supplierNames()).map(function (x) { return '<option value="' + x + '">'; }).join('');
@@ -2393,7 +2424,9 @@ function renderAcct() {
     var all = autoEntries().filter(function (e) { return e.date !== '0000-00-00' && inRange(e.date, f.from, f.to) && (acView === 'jn' || !e.auto); });
     var rowsJ = []; all.forEach(function (e) { e.lines.forEach(function (l, k) { rowsJ.push([k === 0 ? e.date : '', k === 0 ? e.ref : '', k === 0 ? e.desc : '', accName(l.acc), l.d || '', l.c || '', (k === 0 && !e.auto) ? '<button onclick="jvDel(' + e.jid + ')">حذف</button>' : '']); }); });
     acLast = { title: acView === 'jn' ? 'دفتر اليومية (كل القيود)' : 'قيود اليومية اليدوية', sub: (f.from || 'من الأول') + ' إلى ' + (f.to || 'اليوم'), head: ['التاريخ', 'المرجع', 'البيان', 'الحساب', 'مدين', 'دائن', ''], rows: rowsJ.map(function (r) { return r.slice(0, 6); }) };
-    var ht = '<table><thead><tr>' + acLast.head.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + rowsJ.map(function (r) { return '<tr>' + r.map(function (c, i) { return '<td>' + (i === 6 ? c : esc(c)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>';
+    var jLim = LIM.jn || 300, jShown = rowsJ.slice(0, jLim);
+    var ht = '<table><thead><tr>' + acLast.head.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + jShown.map(function (r) { return '<tr>' + r.map(function (c, i) { return '<td>' + (i === 6 ? c : esc(c)) + '</td>'; }).join('') + '</tr>'; }).join('') +
+      (rowsJ.length > jLim ? '<tr><td colspan="7" class="rt"><button type="button" onclick="moreRows(\'jn\')">عرض المزيد (' + jLim + ' من ' + rowsJ.length + ' قيد)</button></td></tr>' : '') + '</tbody></table>';
     h = rowsJ.length ? ht : '<small>مفيش قيود في الفترة دي.</small>';
   }
   $('acBody').innerHTML = h;
