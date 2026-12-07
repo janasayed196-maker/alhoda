@@ -337,7 +337,7 @@ th.tsTh { cursor: pointer; user-select: none; }
   <h2>المشتريات من الموردين</h2>
   <div id="pEditBanner" class="box hide">✏️ بتعدّل فاتورة شراء رقم <b id="pEditNo"></b> <button id="pEditCancel" type="button">إلغاء التعديل</button></div>
   <div class="row"><input id="pSup" list="dlSup" placeholder="اسم المورد"><input id="pDate" type="date"></div>
-  <div class="row"><input id="pCode" data-add="pAdd" placeholder="ابحث بالكود أو الاسم"><input id="pQty" type="number" value="1" min="1"><input id="pCost" type="number" step="0.01" placeholder="سعر الشراء"><button id="pAdd" type="button">أضف</button></div>
+  <div class="row"><input id="pCode" data-add="pAdd" placeholder="ابحث بالكود أو الاسم"><input id="pQty" type="number" value="1" min="1"><input id="pCost" type="number" step="0.01" placeholder="سعر الشراء"><button id="pAdd" type="button">أضف</button><button id="pNew" type="button">➕ صنف جديد</button></div>
   <table id="tPcart"></table><datalist id="dlSite"></datalist>
   <div class="row"><b>الإجمالي: <span id="pTotal">0</span> ج</b><input id="pPaid" type="number" step="0.01" placeholder="المدفوع للمورد"><button id="pSave" type="button">حفظ المشتريات</button></div>
   <h3>سجل المشتريات</h3><div class="row"><input id="qPurGrp" list="dlGroup" placeholder="🔍 فلتر المشتريات بالمجموعة" oninput="renderPurch()"><button type="button" onclick="$('qPurGrp').value='';renderPurch()">كل المشتريات</button></div><table id="tPurch"></table>
@@ -421,7 +421,7 @@ th.tsTh { cursor: pointer; user-select: none; }
  <button id="eiSave" type="button">حفظ</button><button id="eiCancel" type="button">إلغاء</button></div>
 <div id="pickList" class="hide"></div>
 <div id="newItemBox" class="hide"><b>صنف جديد</b>
- <input id="niCode" placeholder="الكود"><input id="niName" placeholder="الاسم"><input id="niCost" type="number" step="0.01" placeholder="سعر الشراء"><input id="niPrice" type="number" step="0.01" placeholder="سعر البيع"><input id="niQty" type="number" placeholder="المخزن" value="0">
+ <input id="niCode" placeholder="الكود"><input id="niName" placeholder="الاسم"><input id="niCost" type="number" step="0.01" placeholder="سعر الشراء"><input id="niPrice" type="number" step="0.01" placeholder="سعر البيع"><input id="niWPrice" type="number" step="0.01" placeholder="سعر الجملة (اختياري)"><input id="niQty" type="number" placeholder="المخزن" value="0">
  <label><input id="niCh" type="checkbox"> نجفة</label>
  <button id="niSave" type="button">حفظ وإضافة</button><button id="niCancel" type="button">إلغاء</button></div>
 <datalist id="dlGroup"></datalist><datalist id="dlCompany"></datalist><datalist id="dlCust"></datalist><datalist id="dlSup"></datalist><datalist id="dlAll"></datalist>
@@ -721,17 +721,19 @@ function pickSet(code) {
   var add = pickInput.dataset.add; if (add) $(add).onclick();   // الفاتورة والمشتريات: الصنف يدخل على طول
   else pickInput.focus();
 }
-function pickNew() {
-  var q = pickInput.value.trim(), isNum = /^[0-9A-Za-z-]+$/.test(q);
+function newItemFrom(inputId) {   // نفتح "صنف جديد" والكود اللي مكتوب في الخانة جوه
+  var inp = $(inputId); pickInput = inp;
+  var q = (inp.value || '').trim(), isNum = /^[0-9A-Za-z-]+$/.test(q);
   $('niCode').value = isNum ? q : ''; $('niName').value = isNum ? '' : q;
-  $('niCost').value = ''; $('niPrice').value = ''; $('niQty').value = 0; $('niCh').checked = false;
+  $('niCost').value = ''; $('niPrice').value = ''; $('niWPrice').value = ''; $('niQty').value = 0; $('niCh').checked = false;
   pickClose(); $('newItemBox').classList.remove('hide');
 }
+function pickNew() { newItemFrom(pickInput.id); }
 $('niSave').onclick = function () {
   var code = $('niCode').value.trim(), name = $('niName').value.trim();
   if (!code || !name) return alert('اكتب الكود والاسم');
   if (findItem(code)) return alert('الكود ده موجود قبل كده');
-  DB.items.push({ cat: $('niCh').checked ? 'chand' : '', code: code, name: name, cost: n($('niCost').value), price: n($('niPrice').value), qty: +$('niQty').value || 0 });
+  DB.items.push({ cat: $('niCh').checked ? 'chand' : '', code: code, name: name, cost: n($('niCost').value), price: n($('niPrice').value), wprice: n($('niWPrice').value), qty: +$('niQty').value || 0, group: '', company: '' });
   save(); $('newItemBox').classList.add('hide'); renderAll();
   pickSet(code);
 };
@@ -957,11 +959,12 @@ function renderSalesLog() {
 var pcart = [];
 $('pAdd').onclick = function () {
   var it = findItem($('pCode').value);
-  if (!it) return alert('الكود ده مش موجود، ضيفه الأول من الأصناف');
+  if (!it) { newItemFrom('pCode'); return; }   // كود جديد: نفتح صندوق الصنف الجديد والكود جواه
   var c = $('pCost').value === '' ? it.cost : n($('pCost').value);
   pcart.push({ code: it.code, name: it.name, group: it.group || '', qty: +$('pQty').value, cost: c });
   $('pCode').value = ''; $('pCost').value = ''; renderPcart();
 };
+$('pNew').onclick = function () { newItemFrom('pCode'); };   // صنف جديد من صفحة المشتريات على طول
 function renderPcart() {
   var h = '<tr><th>الصنف</th><th>المجموعة</th><th>الكمية</th><th>سعر الشراء</th><th>الإجمالي</th><th></th></tr>';
   pcart.forEach(function (l, k) { h += '<tr><td>' + esc(l.name) + '</td><td>' + '<input list="dlGroup" value="' + esc(l.group || '') + '" placeholder="' + esc((findItem(l.code) || {}).group || 'بدون مجموعة') + '" onchange="pcart[' + k + '].group=this.value;renderPcart()" style="width:120px" title="مجموعة السطر (فاضي = مجموعة الصنف)">' + '</td><td>' + l.qty + '</td><td>' + l.cost + '</td><td>' + n(l.qty * l.cost) + '</td><td><button onclick="pcart.splice(' + k + ',1);renderPcart()">x</button></td></tr>'; });
@@ -970,6 +973,41 @@ function renderPcart() {
 // مجموعة سطر الشراء: المتسجلة على السطر، أو مجموعة الصنف الحالية
 function lineGroup(l) { return l.group || (findItem(l.code) || {}).group || 'بدون مجموعة'; }
 // طباعة فاتورة شراء: الأصناف متقسمة تحت كل مجموعة وإجمالي كل مجموعة
+function printPurchInv(id) {   // فاتورة مشتريات مطبوعة بنفس شكل فاتورة البيع (رقمها من سلسلة المشتريات)
+  var s = DB.purchases.find(function (x) { return x.id === id; });
+  if (!s) return alert('الفاتورة مش موجودة');
+  if (isMobile()) return printPurchPdf(s);
+  var rest = n(s.total - s.paid), qty = sum(s.lines, function (l) { return l.qty; });
+  var rows = s.lines.map(function (l, k) {
+    return '<tr><td>' + (k + 1) + '</td><td class="rt">' + esc(l.name) + '</td><td>-</td><td>' + l.qty + '</td><td>' + n(l.cost) + '</td><td>' + n(l.qty * l.cost) + '</td></tr>';
+  }).join('');
+  $('printArea').innerHTML = shopHead() +
+    '<table><tr><td colspan="2" style="border-top:0">' + (rest > 0 ? 'شراء آجل' : 'شراء نقدي') + '</td></tr>' +
+    '<tr><td class="rt" style="width:50%">رقم فاتورة المشتريات : <b>' + s.id + '</b></td><td class="rt">التاريخ : <b>' + arDate(s.date) + '</b></td></tr>' +
+    '<tr><td class="rt">النوع : ' + (rest > 0 ? 'آجل' : 'نقد') + '</td><td class="rt">المورد : #' + partyNo('s', s.party) + ' ' + esc(s.party) + '</td></tr></table>' +
+    '<table style="margin-top:4px"><thead><tr><th style="width:6%">م</th><th>اسم الصنف</th><th style="width:10%">الوحدة</th><th style="width:10%">الكمية</th><th style="width:12%">سعر الشراء</th><th style="width:14%">الإجمالي</th></tr></thead><tbody>' + rows +
+    '<tr><td colspan="3" class="rt"><b>الإجمالي</b></td><td><b>' + qty + '</b></td><td></td><td><b>' + n(s.total) + ' ج</b></td></tr>' +
+    '<tr><td colspan="5" class="rt">المدفوع للمورد</td><td>' + n(s.paid) + '</td></tr>' +
+    (laterPaid('s', s) ? '<tr><td colspan="5" class="rt">سداد لاحق</td><td>' + laterPaid('s', s) + '</td></tr>' : '') +
+    '<tr><td colspan="5" class="rt"><b>الباقي للمورد من الفاتورة</b></td><td><b>' + invRest('s', s) + '</b></td></tr>' +
+    '<tr><td colspan="5" class="rt">إجمالي حساب المورد المتبقي</td><td>' + supBalance(s.party) + ' ج</td></tr>' +
+    '</tbody></table><div class="foot"><span>' + s.date + '</span><span></span></div>';
+  window.print();
+}
+function printPurchPdf(s) {   // موبايل: نفس الفاتورة PDF
+  waBuild(s, function (blob) {
+    var fname = 'purchase-' + s.id + '.pdf', file = null;
+    try { file = new File([blob], fname, { type: 'application/pdf' }); } catch (e) { }
+    function dl() {
+      var u = URL.createObjectURL(blob), w = null;
+      try { w = window.open(u, '_blank'); } catch (e) { }
+      if (!w) { var a = document.createElement('a'); a.href = u; a.download = fname; document.body.appendChild(a); a.click(); a.remove(); alert('نزل ملف فاتورة المشتريات PDF. افتحه من التحميلات واطبعه.'); }
+    }
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: fname }).catch(function (e) { if (e && e.name !== 'AbortError') dl(); });
+    } else dl();
+  }, 'p');
+}
 function printPurch(id) {
   var s = DB.purchases.find(function (x) { return x.id === id; }); if (!s) return;
   var g = {}; s.lines.forEach(function (l) { (g[lineGroup(l)] = g[lineGroup(l)] || []).push(l); });
@@ -1029,7 +1067,7 @@ function renderPurch() {
   var grp = (($('qPurGrp') || {}).value || '').trim();
   var plist = grp ? DB.purchases.filter(function (s) { return s.lines.some(function (l) { return lineGroup(l) === grp; }); }) : DB.purchases;
   var pLim = LIM.purch || 150;
-  plist.slice().reverse().slice(0, pLim).forEach(function (s) { h += '<tr><td>' + s.id + '</td><td>' + s.date + '</td><td>#' + partyNo('s', s.party) + ' ' + esc(s.party) + '</td><td>' + (s.total - s.paid > 0 ? 'آجل' : 'نقدي') + '</td><td>' + s.total + '</td><td>' + s.paid + '</td><td>' + invRest('s', s) + '</td><td><button onclick="printPurch(' + s.id + ')">طباعة</button> <button onclick="editPurch(' + s.id + ')">تعديل</button> <button onclick="delPurch(' + s.id + ')">حذف</button></td></tr>'; });
+  plist.slice().reverse().slice(0, pLim).forEach(function (s) { h += '<tr><td>' + s.id + '</td><td>' + s.date + '</td><td>#' + partyNo('s', s.party) + ' ' + esc(s.party) + '</td><td>' + (s.total - s.paid > 0 ? 'آجل' : 'نقدي') + '</td><td>' + s.total + '</td><td>' + s.paid + '</td><td>' + invRest('s', s) + '</td><td><button onclick="printPurchInv(' + s.id + ')">🖨️ فاتورة</button> <button onclick="printPurch(' + s.id + ')">📋 بالمجاميع</button> <button onclick="editPurch(' + s.id + ')">تعديل</button> <button onclick="delPurch(' + s.id + ')">حذف</button></td></tr>'; });
   if (plist.length > pLim) h += '<tr><td colspan="8" class="rt"><button type="button" onclick="moreRows(\'purch\')">عرض المزيد (' + pLim + ' من ' + plist.length + ' فاتورة)</button></td></tr>';
   $('tPurch').innerHTML = h;
   if (grp) {
@@ -1840,9 +1878,10 @@ function waText(s) {
   var rest = n(s.total - s.paid);
   return 'محل الهدي\nفاتورة رقم ' + s.id + ' - ' + s.date + '\nالعميل: ' + s.party + '\nالإجمالي: ' + n(s.total) + ' ج\nالمدفوع: ' + n(s.paid) + ' ج\nالباقي من الفاتورة: ' + rest + ' ج' + (s.party !== 'عميل نقدي' ? '\nإجمالي حسابك: ' + custBalance(s.party) + ' ج' : '') + '\nشكراً لتعاملكم معنا';
 }
-function waPages(s) {   // بيرسم الفاتورة على كانفس (المتصفح بيظبط الحروف العربي) صفحة A4 أو أكتر
-  var W = 1240, H = 1754, M = 60, pages = [], c, x, y;
-  var sub = n(sum(s.lines, function (l) { return l.qty * l.price; })), disc = n(s.discount), rest = n(s.total - s.paid);
+function waPages(s, kind) {   // بيرسم الفاتورة على كانفس (المتصفح بيظبط الحروف العربي) صفحة A4 أو أكتر
+  var W = 1240, H = 1754, M = 60, pages = [], c, x, y, isP = kind === 'p';
+  var unit = function (l) { return isP ? l.cost : l.price; };
+  var sub = n(sum(s.lines, function (l) { return l.qty * unit(l); })), disc = isP ? 0 : n(s.discount), rest = n(s.total - s.paid);
   function np() { c = document.createElement('canvas'); c.width = W; c.height = H; x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = '#000'; x.direction = 'rtl'; y = M; pages.push(c); }
   function T(t, px, al, font, col) { x.font = font || '26px Tahoma, Arial, sans-serif'; x.textAlign = al || 'right'; x.fillStyle = col || '#000'; x.fillText(String(t), px, y, 640); }
   np();
@@ -1851,8 +1890,8 @@ function waPages(s) {   // بيرسم الفاتورة على كانفس (الم
   if (im && im.naturalWidth) { var bh = Math.round((W - 2 * M) * im.naturalHeight / im.naturalWidth); x.drawImage(im, M, y, W - 2 * M, bh); y += bh + 20; }
   y += 30; T('محل الهدي', W - M, 'right', 'bold 40px Tahoma, Arial'); T(SHOP.phones, M, 'left', '24px Tahoma, Arial'); y += 36; T(SHOP.addr, W - M, 'right', '24px Tahoma, Arial'); y += 20;
   x.fillRect(M, y, W - 2 * M, 2); y += 40;
-  T('فاتورة رقم: ' + s.id, W - M, 'right', 'bold 30px Tahoma, Arial'); T('التاريخ: ' + s.date, M, 'left', '28px Tahoma, Arial'); y += 44;
-  T('العميل: ' + s.party, W - M, 'right', '28px Tahoma, Arial'); y += 40;
+  T((isP ? 'فاتورة مشتريات رقم: ' : 'فاتورة رقم: ') + s.id, W - M, 'right', 'bold 30px Tahoma, Arial'); T('التاريخ: ' + s.date, M, 'left', '28px Tahoma, Arial'); y += 44;
+  T((isP ? 'المورد: ' : 'العميل: ') + s.party, W - M, 'right', '28px Tahoma, Arial'); y += 40;
   if (s.site) { x.font = '26px Tahoma, Arial'; T(String(siteLbl(s)).replace(/&[a-z]+;/g, ''), W - M, 'right'); y += 40; }
   y += 10;
   var cols = [W - M - 40, W - M - 100, 560, 400, 140];   // م، الصنف، الكمية، السعر، الإجمالي (مراكز/حواف)
@@ -1860,7 +1899,7 @@ function waPages(s) {   // بيرسم الفاتورة على كانفس (الم
   head();
   s.lines.forEach(function (l, k) {
     if (y > H - 420) { np(); y += 40; head(); }
-    T(k + 1, cols[0], 'center'); x.font = '26px Tahoma'; T(l.name, cols[1], 'right'); T(l.qty, cols[2], 'center'); T(n(l.price), cols[3], 'center'); T(n(l.qty * l.price), cols[4], 'center');
+    T(k + 1, cols[0], 'center'); x.font = '26px Tahoma'; T(l.name, cols[1], 'right'); T(l.qty, cols[2], 'center'); T(n(unit(l)), cols[3], 'center'); T(n(l.qty * unit(l)), cols[4], 'center');
     x.fillStyle = '#bbb'; x.fillRect(M, y + 14, W - 2 * M, 1); x.fillStyle = '#000'; y += 46;
   });
   if (y > H - 320) { np(); y += 40; }
@@ -1868,7 +1907,8 @@ function waPages(s) {   // بيرسم الفاتورة على كانفس (الم
   function R(lbl, v, b) { T(lbl, W - M, 'right', (b ? 'bold ' : '') + '28px Tahoma'); T(v, M + 200, 'left', (b ? 'bold ' : '') + '28px Tahoma'); y += 44; }
   if (disc) { R('المجموع قبل الخصم', sub + ' ج'); R('الخصم' + (sub ? ' (' + n(disc * 100 / sub) + '%)' : ''), disc + ' ج'); }
   R('الإجمالي', n(s.total) + ' ج', true); R('المدفوع', n(s.paid) + ' ج'); R('الباقي من الفاتورة', rest + ' ج', true);
-  if (s.party !== 'عميل نقدي') R('إجمالي حساب العميل المتبقي', custBalance(s.party) + ' ج');
+  if (isP) R('إجمالي حساب المورد المتبقي', supBalance(s.party) + ' ج');
+  else if (s.party !== 'عميل نقدي') R('إجمالي حساب العميل المتبقي', custBalance(s.party) + ' ج');
   y += 20; T('شكراً لتعاملكم معنا', W / 2, 'center', '26px Tahoma');
   return pages;
 }
@@ -1895,8 +1935,8 @@ function pdfFromPages(pages) {   // PDF بسيط: كل صفحة صورة JPEG (�
   put('trailer\n<< /Size ' + tot + ' /Root 1 0 R >>\nstartxref\n' + xr + '\n%%EOF');
   return new Blob(parts, { type: 'application/pdf' });
 }
-function waBuild(s, cb) {
-  function go() { cb(pdfFromPages(waPages(s))); }
+function waBuild(s, cb, kind) {
+  function go() { cb(pdfFromPages(waPages(s, kind))); }
   if (pageBanner && pageBanner.complete) return go();
   pageBanner = new Image(); pageBanner.onload = pageBanner.onerror = go; pageBanner.src = window.WA_BANNER;
 }
